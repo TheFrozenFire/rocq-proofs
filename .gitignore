@@ -1,0 +1,10 @@
+*.vo
+*.vos
+*.vok
+*.glob
+*.aux
+.*.aux
+*.d
+Makefile.conf
+Makefile
+.coqdeps.d

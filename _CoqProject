@@ -1,0 +1,8 @@
+-R . RocqProofs
+-arg -native-compiler -arg no
+
+Primitives.v
+ModularArithmetic.v
+NumberDecomposition.v
+GroupTheory.v
+MatrixTheory.v
