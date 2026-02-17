@@ -8,3 +8,6 @@
 Makefile.conf
 Makefile
 .coqdeps.d
+.coq-native/
+.lia.cache
+.nia.cache
