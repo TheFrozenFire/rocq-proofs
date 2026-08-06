@@ -205,6 +205,17 @@ Fixpoint mapi_from {A B : Type} (f : nat -> A -> B) (i : nat) (l : list A) : lis
 
 Definition mapi {A B : Type} (f : nat -> A -> B) (l : list A) : list B := mapi_from f 0 l.
 
+(** Pointwise-equal index functions produce equal maps — the engine behind schedule
+    extensionality below (two schedules that agree at every position encrypt identically). *)
+Lemma mapi_from_ext :
+  forall {A B : Type} (f g : nat -> A -> B) (l : list A) (i : nat),
+    (forall j x, f j x = g j x) -> mapi_from f i l = mapi_from g i l.
+Proof.
+  intros A B f g l. induction l as [| x xs IH]; intros i Hfg.
+  - reflexivity.
+  - simpl. rewrite Hfg, IH by exact Hfg. reflexivity.
+Qed.
+
 Section StreamShiftCipher.
   Variable p : Z.
   Hypothesis p_pos : 0 < p.
@@ -252,6 +263,16 @@ Section StreamShiftCipher.
   Theorem senc_const_is_uniform_shift :
     forall s m, senc (fun _ => s) m = List.map (mshift p s) m.
   Proof. intros s m. unfold senc, mapi. apply mapi_from_const. Qed.
+
+  (** Schedule extensionality: [senc] sees a schedule only through its values, so two schedules
+      that agree at every position are interchangeable.  This is how a domain cipher rewrites its
+      concrete schedule (a period-1 key to a constant, a summed key to a pointwise sum). *)
+  Lemma senc_ext :
+    forall s1 s2 m, (forall i, s1 i = s2 i) -> senc s1 m = senc s2 m.
+  Proof.
+    intros s1 s2 m Hs. unfold senc, mapi.
+    apply mapi_from_ext. intros j x. rewrite Hs. reflexivity.
+  Qed.
 
   (** Key composition at the list level: encrypting under schedule [s1] then [s2] equals
       encrypting once under the pointwise-summed schedule.  The homomorphism, lifted to lists. *)
