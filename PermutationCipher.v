@@ -154,6 +154,27 @@ Qed.
 Definition is_perm (p : list nat) (n : nat) : Prop :=
   length p = n /\ NoDup p /\ (forall j, j < n -> In j p).
 
+(** Coverage from injectivity: a duplicate-free length-[n] list whose entries are all [< n]
+    already covers every position [< n] (pigeonhole).  This is the reusable shortcut for proving
+    [is_perm] of a read-out index list — establish NoDup + length + in-range, and full coverage
+    (the surjectivity half) comes for free, instead of re-deriving it per cipher by a mod/div
+    decode.  Used by the grille and columnar constructions. *)
+Lemma nodup_full_covers :
+  forall (l : list nat) (n : nat),
+    NoDup l -> length l = n -> (forall x, In x l -> x < n) ->
+    forall j, j < n -> In j l.
+Proof.
+  intros l n Hnd Hlen Hbound j Hj.
+  assert (Hincl_l_seq : incl l (seq 0 n)).
+  { intros x Hx. apply in_seq. split; [ lia | apply Hbound; exact Hx ]. }
+  assert (Hincl_seq_l : incl (seq 0 n) l).
+  { apply NoDup_length_incl with (l := l).
+    - exact Hnd.
+    - rewrite length_seq, Hlen. lia.
+    - exact Hincl_l_seq. }
+  apply Hincl_seq_l. apply in_seq. lia.
+Qed.
+
 Lemma is_perm_indices_ok :
   forall p n, is_perm p n -> indices_ok p n.
 Proof.

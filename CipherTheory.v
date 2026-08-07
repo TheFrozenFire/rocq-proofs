@@ -205,6 +205,18 @@ Fixpoint mapi_from {A B : Type} (f : nat -> A -> B) (i : nat) (l : list A) : lis
 
 Definition mapi {A B : Type} (f : nat -> A -> B) (l : list A) : list B := mapi_from f 0 l.
 
+(** An index-aware map preserves length (a cipher never adds or drops symbols). *)
+Lemma mapi_from_length :
+  forall {A B : Type} (f : nat -> A -> B) (l : list A) (i : nat),
+    length (mapi_from f i l) = length l.
+Proof.
+  intros A B f l. induction l as [| x xs IH]; intro i; simpl; [ reflexivity | rewrite IH; reflexivity ].
+Qed.
+
+Lemma mapi_length :
+  forall {A B : Type} (f : nat -> A -> B) (l : list A), length (mapi f l) = length l.
+Proof. intros A B f l. apply mapi_from_length. Qed.
+
 (** Position-indexed maps with a pointwise inverse cancel: if [g j] undoes [f j] on every element
     satisfying [P], then gathering with [g] after [f] is the identity on any all-[P] list.  This is
     the shared engine of round-trip correctness for symbol-wise ciphers — the stream cipher's
@@ -244,6 +256,13 @@ Section StreamShiftCipher.
     mapi (fun i x => mshift p (sched i) x) m.
   Definition sdec (sched : nat -> Z) (c : list Z) : list Z :=
     mapi (fun i x => munshift p (sched i) x) c.
+
+  (** Encryption/decryption preserve length — needed to align a regenerated keystream with the
+      ciphertext (e.g. Gromark's deterministic keystream). *)
+  Lemma senc_length : forall sched m, length (senc sched m) = length m.
+  Proof. intros sched m. apply mapi_length. Qed.
+  Lemma sdec_length : forall sched c, length (sdec sched c) = length c.
+  Proof. intros sched c. apply mapi_length. Qed.
 
   (** Round-trip correctness for any schedule, on any all-residue message.  Proved with the
       offset generalized so the two index-aligned traversals stay in lockstep. *)
