@@ -8,6 +8,7 @@ GroupTheory.v
 MatrixTheory.v
 QuadraticFields.v
 CipherTheory.v
+ProvableSecurity.v
 DifferentialCryptanalysis.v
 PermutationCipher.v
 FeedbackCipher.v
