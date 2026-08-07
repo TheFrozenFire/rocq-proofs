@@ -328,3 +328,52 @@ Section StreamShiftCipher.
       senc s2 (senc s1 m) = senc (fun i => (s1 i + s2 i) mod p) m.
   Proof. intros s1 s2 m. unfold senc, mapi. apply senc_hom_from. Qed.
 End StreamShiftCipher.
+
+(** ** Layer 4: The substitution-permutation network — iterated rounds
+
+    An SP-network is a keyed cipher built by ITERATING a round that alternates confusion
+    (substitution) with diffusion (permutation).  Nicodemus (the ciphering repo) is the two-layer,
+    one-round case; a strong cipher iterates.  This is the reusable correctness skeleton, generic
+    over the block type [M] and a *validity predicate* [P] (e.g. "a length-n list of residues"):
+    if every round is invertible ON and PRESERVES [P], then the R-round cipher is invertible —
+    proven ONCE by induction on the round count.  A concrete design instantiates [P], the per-round
+    encrypt/decrypt families [rf]/[rg] (each a key-add ∘ S-box ∘ mix and its inverse), and inherits
+    round-trip correctness for free at any depth.  This is the payoff of having the theory before
+    the construction: correctness of an arbitrary-depth cipher is one induction, not one proof per
+    round.  See the ciphering repo's novel cipher for the instantiation. *)
+
+Section SPNetwork.
+  Context {M : Type}.
+  Variable P : M -> Prop.                 (** block validity, preserved by every round *)
+
+  Definition round_inverts (f g : M -> M) : Prop := forall m, P m -> g (f m) = m.
+  Definition round_preserves (f : M -> M) : Prop := forall m, P m -> P (f m).
+
+  Variable rf : nat -> M -> M.            (** round i's encryption layer *)
+  Variable rg : nat -> M -> M.            (** round i's decryption layer *)
+  Hypothesis rounds_invert   : forall i, round_inverts (rf i) (rg i).
+  Hypothesis rounds_preserve : forall i, round_preserves (rf i).
+
+  (** Encrypt applies rounds 0,1,…,R-1 in order; decrypt undoes R-1,…,1,0. *)
+  Fixpoint spn_enc (R : nat) (m : M) : M :=
+    match R with O => m | S k => rf k (spn_enc k m) end.
+  Fixpoint spn_dec (R : nat) (c : M) : M :=
+    match R with O => c | S k => spn_dec k (rg k c) end.
+
+  (** Validity is preserved through the whole network (needed to feed each round's inverse). *)
+  Lemma spn_enc_preserves : forall R m, P m -> P (spn_enc R m).
+  Proof.
+    induction R as [| k IH]; intros m Hm; simpl.
+    - exact Hm.
+    - apply (rounds_preserve k). apply IH. exact Hm.
+  Qed.
+
+  (** Round-trip correctness at ANY depth — one induction on the round count. *)
+  Theorem spn_roundtrip : forall R m, P m -> spn_dec R (spn_enc R m) = m.
+  Proof.
+    induction R as [| k IH]; intros m Hm; simpl.
+    - reflexivity.
+    - rewrite (rounds_invert k (spn_enc k m)) by (apply spn_enc_preserves; exact Hm).
+      apply IH. exact Hm.
+  Qed.
+End SPNetwork.
