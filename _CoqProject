@@ -9,3 +9,5 @@ MatrixTheory.v
 QuadraticFields.v
 CipherTheory.v
 PermutationCipher.v
+FeedbackCipher.v
+Fractionation.v

@@ -195,3 +195,74 @@ Proof.
   rewrite mod_mul_inv_cancel by exact Hinv.
   apply Z.mod_small. exact Hx.
 Qed.
+
+(** ** Affine key recovery (linear cipher = known-plaintext-breakable)
+
+    The reusable known-plaintext linearity result for any AFFINE map [x |-> (a*x + b) mod m].  It is
+    cipher-agnostic modular linear algebra, parametric over the modulus [m], so any domain project
+    (e.g. the [ciphering] repo's affine / Hill cryptanalysis) can instantiate it at its concrete
+    modulus.  These belong here rather than with a specific cipher because they are the general
+    statement "a linear cipher is solved from two known pairs whose plaintext difference is a unit." *)
+
+(** UNIQUENESS.  Suppose two affine keys [(a1,b1)] and [(a2,b2)] AGREE (mod m) on two plaintexts
+    [p1] and [p2] whose difference [p1 - p2] is a unit (has a modular inverse [dinv]).  Then the two
+    keys are EQUAL mod m.  In particular the TRUE key is the ONLY key consistent with the two observed
+    pairs, so two known pairs pin the affine key -- the cipher is broken from known plaintext.
+
+    Proof idea (pure modular linear algebra -- exactly the attack).  Subtracting the two agreement
+    equations kills [b], leaving [(a1 - a2)*(p1 - p2) = 0 (mod m)].  Multiplying by [dinv] cancels
+    [(p1 - p2)] (its inverse), forcing [a1 = a2 (mod m)].  Back-substituting recovers [b1 = b2]. *)
+Lemma affine_key_determined :
+  forall (m p1 p2 a1 b1 a2 b2 dinv : Z),
+    m > 0 ->
+    ((p1 - p2) * dinv) mod m = 1 ->
+    (a1 * p1 + b1) mod m = (a2 * p1 + b2) mod m ->
+    (a1 * p2 + b1) mod m = (a2 * p2 + b2) mod m ->
+    a1 mod m = a2 mod m /\ b1 mod m = b2 mod m.
+Proof.
+  intros m p1 p2 a1 b1 a2 b2 dinv Hm Hinv Heq1 Heq2.
+  (* Difference of the two agreement equations at each point kills b. *)
+  assert (Hd1 : ((a1 * p1 + b1) - (a2 * p1 + b2)) mod m = 0).
+  { rewrite Zminus_mod, Heq1, Z.sub_diag. reflexivity. }
+  assert (Hd2 : ((a1 * p2 + b1) - (a2 * p2 + b2)) mod m = 0).
+  { rewrite Zminus_mod, Heq2, Z.sub_diag. reflexivity. }
+  (* Their difference isolates (a1-a2)*(p1-p2) = 0 (mod m). *)
+  assert (Hprod : ((a1 - a2) * (p1 - p2)) mod m = 0).
+  { replace ((a1 - a2) * (p1 - p2))
+      with (((a1 * p1 + b1) - (a2 * p1 + b2)) - ((a1 * p2 + b1) - (a2 * p2 + b2))) by ring.
+    rewrite Zminus_mod, Hd1, Hd2. reflexivity. }
+  (* Multiply by dinv to cancel (p1-p2): a1 = a2 (mod m). *)
+  assert (Ha : a1 mod m = a2 mod m).
+  { apply Z.cong_iff_0.
+    transitivity (((a1 - a2) * ((p1 - p2) * dinv)) mod m).
+    - rewrite Zmult_mod, Hinv, Z.mul_1_r, Zmod_mod. reflexivity.
+    - replace ((a1 - a2) * ((p1 - p2) * dinv)) with (((a1 - a2) * (p1 - p2)) * dinv) by ring.
+      rewrite Zmult_mod, Hprod, Z.mul_0_l, Zmod_0_l. reflexivity. }
+  split; [ exact Ha |].
+  (* Back-substitute a1 = a2 into the first equation: b1 = b2 (mod m). *)
+  apply Z.cong_iff_0.
+  replace (b1 - b2) with (((a1 * p1 + b1) - (a2 * p1 + b2)) - (a1 - a2) * p1) by ring.
+  rewrite Zminus_mod, Hd1.
+  assert (Ha0 : (a1 - a2) mod m = 0) by (apply Z.cong_iff_0; exact Ha).
+  rewrite Zmult_mod, Ha0, Z.mul_0_l, Zmod_0_l; simpl; reflexivity.
+Qed.
+
+(** THE ATTACKER'S FORMULA.  Given the ciphertexts [c1 = (a*p1+b) mod m] and [c2 = (a*p2+b) mod m]
+    of the true key [(a,b)] on two plaintexts, and the inverse [dinv] of [p1-p2], the quantity
+    [((c1 - c2) * dinv) mod m] EQUALS [a mod m] -- the attacker computes the multiplier directly.
+    (The additive part is then [b = c1 - a*p1].)  This is [affine_key_determined] made
+    constructive: not merely "the key is unique" but "here is the key". *)
+Lemma affine_recover_a :
+  forall (m a b p1 p2 dinv : Z),
+    m > 0 ->
+    ((p1 - p2) * dinv) mod m = 1 ->
+    ((( (a * p1 + b) mod m) - ((a * p2 + b) mod m)) * dinv) mod m = a mod m.
+Proof.
+  intros m a b p1 p2 dinv Hm Hinv.
+  rewrite Zmult_mod.
+  rewrite <- Zminus_mod.
+  rewrite <- Zmult_mod.
+  replace ((a * p1 + b) - (a * p2 + b)) with (a * (p1 - p2)) by ring.
+  replace (a * (p1 - p2) * dinv) with (a * ((p1 - p2) * dinv)) by ring.
+  rewrite Zmult_mod, Hinv, Z.mul_1_r, Zmod_mod. reflexivity.
+Qed.
