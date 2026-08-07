@@ -205,6 +205,24 @@ Fixpoint mapi_from {A B : Type} (f : nat -> A -> B) (i : nat) (l : list A) : lis
 
 Definition mapi {A B : Type} (f : nat -> A -> B) (l : list A) : list B := mapi_from f 0 l.
 
+(** Position-indexed maps with a pointwise inverse cancel: if [g j] undoes [f j] on every element
+    satisfying [P], then gathering with [g] after [f] is the identity on any all-[P] list.  This is
+    the shared engine of round-trip correctness for symbol-wise ciphers — the stream cipher's
+    [stream_roundtrip] (P := in_range p, f/g := shift/unshift) and any reciprocal/involution cipher
+    (Beaufort: f = g = the self-inverse step) are both instances. *)
+Lemma mapi_from_pointwise_inverse :
+  forall {A B : Type} (P : A -> Prop) (f : nat -> A -> B) (g : nat -> B -> A) (l : list A) (i : nat),
+    (forall j x, P x -> g j (f j x) = x) ->
+    Forall P l ->
+    mapi_from g i (mapi_from f i l) = l.
+Proof.
+  intros A B P f g l. induction l as [| x xs IH]; intros i Hfg Hall.
+  - reflexivity.
+  - simpl. inversion Hall as [| ? ? Hx Hrest]; subst.
+    rewrite Hfg by exact Hx.
+    rewrite (IH (S i) Hfg Hrest). reflexivity.
+Qed.
+
 (** Pointwise-equal index functions produce equal maps — the engine behind schedule
     extensionality below (two schedules that agree at every position encrypt identically). *)
 Lemma mapi_from_ext :

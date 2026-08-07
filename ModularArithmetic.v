@@ -164,3 +164,34 @@ Lemma mod6_pos : 0 < mod6. Proof. unfold mod6. lia. Qed.
 (** Modular arithmetic mod 12 (dodecagonal rotations). *)
 Definition mod12 := 12.
 Lemma mod12_pos : 0 < mod12. Proof. unfold mod12. lia. Qed.
+
+(** ** Multiplicative inverses (units of Z/mZ)
+
+    The reusable "an element with a modular inverse is left-cancellable" fact underlying every
+    multiplicative/keyed cipher: affine ([x |-> a*x+b] with [a] a unit), Hill (the scalar unit
+    generalized to an invertible matrix), and keyed-alphabet schemes.  If [a*ainv = 1 (mod m)],
+    multiplying by [ainv] undoes multiplying by [a]. *)
+
+Lemma mod_mul_inv_cancel :
+  forall m a ainv x,
+    (a * ainv) mod m = 1 ->
+    (ainv * ((a * x) mod m)) mod m = x mod m.
+Proof.
+  intros m a ainv x Hinv.
+  rewrite Zmult_mod_idemp_r.
+  replace (ainv * (a * x)) with ((a * ainv) * x) by ring.
+  rewrite <- Zmult_mod_idemp_l, Hinv, Z.mul_1_l.
+  reflexivity.
+Qed.
+
+(** The same, on a canonical residue: recovers [x] exactly when [0 <= x < m]. *)
+Lemma mod_mul_inv_cancel_small :
+  forall m a ainv x,
+    0 <= x < m ->
+    (a * ainv) mod m = 1 ->
+    (ainv * ((a * x) mod m)) mod m = x.
+Proof.
+  intros m a ainv x Hx Hinv.
+  rewrite mod_mul_inv_cancel by exact Hinv.
+  apply Z.mod_small. exact Hx.
+Qed.
