@@ -4,6 +4,7 @@
 Primitives.v
 ModularArithmetic.v
 NumberDecomposition.v
+NumberTheory.v
 GroupTheory.v
 MatrixTheory.v
 QuadraticFields.v
