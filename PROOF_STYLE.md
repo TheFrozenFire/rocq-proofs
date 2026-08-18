@@ -93,9 +93,32 @@ Set Default Proof Using "Type".
 (** ** Section 3: Main Theorems *)
 ```
 
-- Every file must have `Set Default Proof Using "Type"` for `.vos` compilation
+- Files whose sections are **type-only** keep `Set Default Proof Using "Type"` (needed for `.vos`).
+- Files whose sections carry **hypotheses used selectively** (primality, coprimeness, group laws)
+  **omit** the directive and leave a one-line note. A blanket `"Type"` drops used hyps; `"All"`
+  attaches unused ones and breaks downstream `rewrite` (harness footgun R115).
 - Document the mathematical context in comments above each theorem
-- Use `(** * ... *)` for top-level sections and `(** ** ... *)` for subsections
+- Use `(** * ... *)` for top-level sections and `(** ** ... *)` for subsections.
+  Those comments **are** the coverage TOC (`tooling/coverage-toc`). Do not cite a
+  hand-written `THEORY.md` from a `.v` file.
+
+## 5.1 Named skips (first-class gaps)
+
+Rocq has no keyword for “we decided not to prove this.”  Comments are
+invisible to `Print Assumptions`.  Use:
+
+| Form | Meaning |
+|---|---|
+| `Definition foo_named : Prop := <claim>.` **unused** | **Refuse.** The harness lists it. Nothing depends on it. |
+| `Definition foo_named : Prop := <claim>.` taken as a **hypothesis** | **Weakness.** The consumer is weaker by exactly that Prop. `Print Assumptions` stays Closed. |
+| `NamedRefuse` constructor | Refuse that is not even a proposition (ROM, PPT, NFS, SHA-in-Rocq). |
+| `Axiom` / `Admitted` | Load-bearing trust or an open proof. **Not** a refuse. |
+
+Name every skip `*_named` or `Refuse_*`.  A comment that says “stay named”
+without one of those identifiers is an anti-pattern (M1).
+
+Do **not** `Axiom` a refuse: that makes every `Closed under the global
+context` claim false.
 
 ## 6. Proof Techniques
 

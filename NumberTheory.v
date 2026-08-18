@@ -100,6 +100,55 @@ Lemma coprime_semiprime :
     Z.coprime a (p * q) <-> Z.coprime a p /\ Z.coprime a q.
 Proof. intros. apply coprime_mul_iff. Qed.
 
+Lemma inverse_is_coprime :
+  forall a w n,
+    1 < n ->
+    (a * w) mod n = 1 ->
+    Z.gcd a n = 1 /\ Z.gcd w n = 1.
+Proof.
+  intros a w n Hn Hinv.
+  pose proof (Z.div_mod (a * w) n ltac:(lia)) as Hdm.
+  rewrite Hinv in Hdm.
+  split.
+  - apply Z.bezout_1_gcd. exists w, (- (a * w / n)). lia.
+  - apply Z.bezout_1_gcd. exists a, (- (a * w / n)). lia.
+Qed.
+
+Lemma coprime_mod_n :
+  forall a n, n <> 0 -> Z.gcd a n = 1 -> Z.gcd (a mod n) n = 1.
+Proof.
+  intros a n Hn Hg. rewrite Z.gcd_mod_l. exact Hg.
+Qed.
+
+Lemma gcd_base_of_pow :
+  forall a k n,
+    0 < k ->
+    Z.gcd (a ^ k) n = 1 ->
+    Z.gcd a n = 1.
+Proof.
+  intros a k n Hk Hpow.
+  pose proof (Z.gcd_divide_l a n) as Hd.
+  assert (Z.gcd a n | a ^ k) as Hdivk.
+  { apply Z.divide_trans with a; [exact Hd|].
+    apply Z.divide_pow_same_r; lia. }
+  assert (Z.gcd a n | Z.gcd (a ^ k) n) as Hg.
+  { apply Z.gcd_greatest; [exact Hdivk | apply Z.gcd_divide_r]. }
+  rewrite Hpow in Hg. apply Z.divide_1_r in Hg.
+  pose proof (Z.gcd_nonneg a n). lia.
+Qed.
+
+Lemma powm_unit_is_coprime :
+  forall a k n,
+    1 < n ->
+    0 < k ->
+    Z.gcd (powm a k n) n = 1 ->
+    Z.gcd a n = 1.
+Proof.
+  intros a k n Hn Hk Hpow.
+  unfold powm in Hpow. rewrite Z.gcd_mod_l in Hpow.
+  apply gcd_base_of_pow in Hpow; assumption.
+Qed.
+
 Lemma coprime_prime_mod_nz :
   forall p a, Z.prime p -> Z.coprime a p -> a mod p <> 0.
 Proof.
@@ -144,6 +193,22 @@ Proof.
         assert ((a mod n - b mod n) / n = -1 \/ (a mod n - b mod n) / n = 0) by nia.
         destruct H0; nia. }
     lia.
+Qed.
+
+Lemma mul_cancel_r_coprime :
+  forall a b u n,
+    1 < n ->
+    Z.gcd u n = 1 ->
+    (a * u) mod n = (b * u) mod n ->
+    a mod n = b mod n.
+Proof.
+  intros a b u n Hn Hu Heq.
+  apply mods_eq_iff_divides; [lia|].
+  apply Z.gauss with (m := u).
+  - replace (u * (a - b)) with (a * u - b * u) by ring.
+    apply Z.mod_divide; [lia|].
+    rewrite Zminus_mod, Heq, Z.sub_diag, Z.mod_0_l; lia.
+  - rewrite Z.gcd_comm. exact Hu.
 Qed.
 
 (** ** Totient and Carmichael of a semiprime *)
