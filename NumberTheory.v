@@ -66,6 +66,35 @@ Lemma powm_1_pow :
   forall k n, n <> 0 -> 0 <= k -> powm 1 k n = 1 mod n.
 Proof. intros. unfold powm. now rewrite Z.pow_1_l. Qed.
 
+(** If [u² ≡ 0 (mod n)] then [(1+u)^m ≡ 1 + m u (mod n)].
+    Paillier ([u = N], [n = N²]) and Euler-on-[p²] ([u] a multiple
+    of [p]) are instances. *)
+Lemma powm_one_plus_nilpotent :
+  forall u n m,
+    n <> 0 ->
+    0 <= m ->
+    (u * u) mod n = 0 ->
+    powm (1 + u) m n = (1 + m * u) mod n.
+Proof.
+  intros u n m Hn Hm Hu.
+  rewrite <- (Z2Nat.id m Hm).
+  induction (Z.to_nat m) as [|k IH].
+  - unfold powm. rewrite Z.pow_0_r, Z.mul_0_l, Z.add_0_r. reflexivity.
+  - rewrite Nat2Z.inj_succ.
+    unfold Z.succ.
+    rewrite powm_add_r by lia.
+    rewrite powm_1_r by lia.
+    rewrite IH.
+    rewrite <- Z.mul_mod by lia.
+    replace ((1 + Z.of_nat k * u) * (1 + u))
+      with (1 + (Z.of_nat k + 1) * u + Z.of_nat k * (u * u)) by ring.
+    rewrite Z.add_mod by lia.
+    rewrite (Z.mul_mod (Z.of_nat k) (u * u) n) by lia.
+    rewrite Hu, Z.mul_0_r, Z.mod_0_l by lia.
+    rewrite Z.add_0_r, Z.mod_mod by lia.
+    reflexivity.
+Qed.
+
 (** ** Distinct primes and coprimality *)
 
 Lemma coprime_comm : forall a b, Z.coprime a b <-> Z.coprime b a.
