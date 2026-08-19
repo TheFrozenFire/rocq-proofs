@@ -95,6 +95,53 @@ Proof.
     reflexivity.
 Qed.
 
+Lemma two_divides_consecutive_product :
+  forall m, (2 | m * (m - 1)).
+Proof.
+  intros m.
+  destruct (Z.Even_or_Odd m) as [[k Hk] | [k Hk]].
+  - exists (k * (m - 1)). lia.
+  - exists (m * k). lia.
+Qed.
+
+(** If [u³ ≡ 0 (mod n)] then
+    [(1+u)^m ≡ 1 + m u + C(m,2) u² (mod n)].  Damgård–Jurik
+    ([u = N], [n = N³]) is the instance. *)
+Lemma powm_one_plus_cube_nilpotent :
+  forall u n m t,
+    n <> 0 ->
+    0 <= m ->
+    (u * u * u) mod n = 0 ->
+    m * (m - 1) = 2 * t ->
+    powm (1 + u) m n = (1 + m * u + t * (u * u)) mod n.
+Proof.
+  intros u n m t Hn Hm Hu3 Ht.
+  rewrite <- (Z2Nat.id m Hm).
+  assert (Z.of_nat (Z.to_nat m) * (Z.of_nat (Z.to_nat m) - 1) = 2 * t)
+    as Ht' by (rewrite Z2Nat.id; [exact Ht | exact Hm]).
+  clear Ht. revert t Ht'.
+  induction (Z.to_nat m) as [|k IH]; intros t Ht.
+  - unfold powm. simpl in Ht.
+    destruct t; [rewrite Z.pow_0_r; reflexivity | discriminate | discriminate].
+  - rewrite Nat2Z.inj_succ.
+    unfold Z.succ.
+    rewrite powm_add_r by lia.
+    rewrite powm_1_r by lia.
+    destruct (two_divides_consecutive_product (Z.of_nat k)) as [t0 Ht0].
+    assert (Z.of_nat k * (Z.of_nat k - 1) = 2 * t0) as Ht0' by lia.
+    rewrite (IH t0 Ht0').
+    rewrite <- Z.mul_mod by lia.
+    replace ((1 + Z.of_nat k * u + t0 * (u * u)) * (1 + u))
+      with (1 + (Z.of_nat k + 1) * u + (Z.of_nat k + t0) * (u * u)
+            + t0 * (u * u * u)) by ring.
+    rewrite Z.add_mod by lia.
+    rewrite (Z.mul_mod t0 (u * u * u) n) by lia.
+    rewrite Hu3, Z.mul_0_r, Z.mod_0_l by lia.
+    rewrite Z.add_0_r, Z.mod_mod by lia.
+    assert (t = Z.of_nat k + t0) as Ht1 by lia.
+    rewrite Ht1. reflexivity.
+Qed.
+
 (** ** Distinct primes and coprimality *)
 
 Lemma coprime_comm : forall a b, Z.coprime a b <-> Z.coprime b a.
