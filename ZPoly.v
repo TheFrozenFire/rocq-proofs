@@ -1,0 +1,400 @@
+From Stdlib Require Import ZArith.
+From Stdlib Require Import Lia.
+From Stdlib Require Import List.
+Import ListNotations.
+
+Open Scope Z_scope.
+
+(** * Coefficient polynomials over [Z], low term first
+
+    Horner evaluation, addition, convolution, and the identity
+    [P^e − X].  Reusable; GRA / SLP files instantiate these.
+    Polynomial GCD over [Z/NZ] is not in this file. *)
+
+(** ** Evaluation and ring operations *)
+
+Fixpoint poly_eval (cs : list Z) (x : Z) : Z :=
+  match cs with
+  | nil => 0
+  | c :: rest => c + x * poly_eval rest x
+  end.
+
+Fixpoint map_mul (k : Z) (cs : list Z) : list Z :=
+  match cs with
+  | nil => nil
+  | c :: rest => (k * c) :: map_mul k rest
+  end.
+
+Lemma poly_eval_map_mul :
+  forall k cs x,
+    poly_eval (map_mul k cs) x = k * poly_eval cs x.
+Proof.
+  intros k cs x.
+  induction cs as [|c rest IH]; simpl; lia.
+Qed.
+
+Fixpoint poly_add (a b : list Z) : list Z :=
+  match a, b with
+  | nil, _ => b
+  | _, nil => a
+  | ha :: ta, hb :: tb => (ha + hb) :: poly_add ta tb
+  end.
+
+Lemma poly_eval_add :
+  forall a b x,
+    poly_eval (poly_add a b) x = poly_eval a x + poly_eval b x.
+Proof.
+  intros a.
+  induction a as [|ha ta IH]; intros b x.
+  - simpl. lia.
+  - destruct b as [|hb tb]; simpl; try lia.
+    rewrite IH. lia.
+Qed.
+
+Definition poly_shift (a : list Z) : list Z := 0 :: a.
+
+Lemma poly_eval_shift :
+  forall a x, poly_eval (poly_shift a) x = x * poly_eval a x.
+Proof. intros. unfold poly_shift. simpl. lia. Qed.
+
+Fixpoint poly_mul (a b : list Z) : list Z :=
+  match a with
+  | nil => nil
+  | ha :: ta => poly_add (map_mul ha b) (poly_shift (poly_mul ta b))
+  end.
+
+Theorem poly_eval_mul :
+  forall a b x,
+    poly_eval (poly_mul a b) x = poly_eval a x * poly_eval b x.
+Proof.
+  intros a.
+  induction a as [|ha ta IH]; intros b x.
+  - simpl. lia.
+  - simpl.
+    rewrite poly_eval_add, poly_eval_map_mul, poly_eval_shift, IH.
+    ring.
+Qed.
+
+Definition poly_sub (a b : list Z) : list Z :=
+  poly_add a (map_mul (-1) b).
+
+Lemma poly_eval_sub :
+  forall a b x,
+    poly_eval (poly_sub a b) x = poly_eval a x - poly_eval b x.
+Proof.
+  intros a b x. unfold poly_sub.
+  rewrite poly_eval_add, poly_eval_map_mul. lia.
+Qed.
+
+Fixpoint poly_pow (P : list Z) (e : nat) : list Z :=
+  match e with
+  | O => [1]
+  | S e' => poly_mul P (poly_pow P e')
+  end.
+
+Lemma poly_eval_pow :
+  forall P e x,
+    poly_eval (poly_pow P e) x = Z.pow (poly_eval P x) (Z.of_nat e).
+Proof.
+  intros P e x.
+  induction e as [|e IH].
+  - unfold poly_pow.
+    change (poly_eval [1] x) with (1 + x * 0).
+    change (Z.of_nat 0%nat) with 0%Z.
+    assert (Z.pow (poly_eval P x) 0 = 1) as Hz by reflexivity.
+    rewrite Hz. ring.
+  - cbn [poly_pow]. rewrite poly_eval_mul, IH.
+    rewrite Nat2Z.inj_succ, Z.pow_succ_r by lia.
+    ring.
+Qed.
+
+Definition poly_X : list Z := [0; 1].
+
+Lemma poly_eval_X : forall x, poly_eval poly_X x = x.
+Proof.
+  intros x. unfold poly_X.
+  change (poly_eval (0 :: 1 :: nil) x) with (0 + x * (1 + x * 0)).
+  ring.
+Qed.
+
+Definition poly_Pe_minus_X (P : list Z) (e : nat) : list Z :=
+  poly_sub (poly_pow P e) poly_X.
+
+Lemma poly_eval_Pe_minus_X :
+  forall P e x,
+    poly_eval (poly_Pe_minus_X P e) x =
+      Z.pow (poly_eval P x) (Z.of_nat e) - x.
+Proof.
+  intros P e x. unfold poly_Pe_minus_X.
+  rewrite poly_eval_sub, poly_eval_pow, poly_eval_X. reflexivity.
+Qed.
+
+(** ** Last nonzero coefficient *)
+
+Fixpoint poly_last (cs : list Z) : Z :=
+  match cs with
+  | nil => 0
+  | c :: rest =>
+      let l := poly_last rest in
+      if l =? 0 then c else l
+  end.
+
+Lemma poly_last_nil : poly_last nil = 0.
+Proof. reflexivity. Qed.
+
+(** ** Monomials [X^n] *)
+
+Fixpoint zeros (n : nat) : list Z :=
+  match n with
+  | O => nil
+  | S n' => 0 :: zeros n'
+  end.
+
+Definition poly_Xn (n : nat) : list Z := zeros n ++ [1].
+
+Lemma poly_eval_zeros :
+  forall n x, poly_eval (zeros n) x = 0.
+Proof.
+  intros n x. induction n as [|n IH]; simpl; lia.
+Qed.
+
+Lemma poly_eval_Xn :
+  forall n x, poly_eval (poly_Xn n) x = Z.pow x (Z.of_nat n).
+Proof.
+  intros n x. unfold poly_Xn.
+  induction n as [|n IH].
+  - unfold zeros, app, poly_eval.
+    assert (Z.pow x (Z.of_nat 0%nat) = 1) as Hz by reflexivity.
+    rewrite Hz. ring.
+  - change (zeros (S n) ++ [1]) with (0 :: zeros n ++ [1]).
+    change (poly_eval (0 :: zeros n ++ [1]) x) with
+      (0 + x * poly_eval (zeros n ++ [1]) x).
+    rewrite IH.
+    replace (Z.of_nat (S n)) with (Z.succ (Z.of_nat n)) by (rewrite Nat2Z.inj_succ; reflexivity).
+    rewrite Z.pow_succ_r by lia. ring.
+Qed.
+
+Lemma poly_last_zeros_one :
+  forall n, poly_last (zeros n ++ [1]) = 1.
+Proof.
+  intros n. induction n as [|n IH]; simpl.
+  - reflexivity.
+  - rewrite IH. reflexivity.
+Qed.
+
+Lemma poly_last_Xn : forall n, poly_last (poly_Xn n) = 1.
+Proof. intros. unfold poly_Xn. apply poly_last_zeros_one. Qed.
+
+Lemma nth_zeros :
+  forall n i, (i < n)%nat -> nth i (zeros n) 0 = 0.
+Proof.
+  intros n. induction n as [|n IH]; intros i Hi.
+  - lia.
+  - destruct i as [|i]; simpl; [reflexivity|].
+    apply IH. lia.
+Qed.
+
+Lemma nth_Xn_linear :
+  forall e,
+    (2 <= e)%nat ->
+    nth 1%nat (poly_Xn e) 0 = 0.
+Proof.
+  intros e He. unfold poly_Xn.
+  destruct e as [|e]; [lia|].
+  destruct e as [|e]; [lia|].
+  simpl. reflexivity.
+Qed.
+
+Lemma length_zeros : forall n, length (zeros n) = n.
+Proof. intros n. induction n; simpl; lia. Qed.
+
+(** ** [a^e ≠ 2] for [e ≥ 2] *)
+
+Lemma pow_ge_2_ge_4 :
+  forall a (e : nat),
+    2 <= a ->
+    (2 <= e)%nat ->
+    4 <= Z.pow a (Z.of_nat e).
+Proof.
+  intros a e Ha He.
+  transitivity (Z.pow 2 (Z.of_nat e)).
+  - transitivity (Z.pow 2 2).
+    + change (Z.pow 2 2) with 4. lia.
+    + apply Z.pow_le_mono_r; lia.
+  - apply Z.pow_le_mono_l; lia.
+Qed.
+
+Lemma pow_neg_base :
+  forall b (e : nat),
+    0 <= b ->
+    Z.pow (- b) (Z.of_nat e) =
+      Z.pow (-1) (Z.of_nat e) * Z.pow b (Z.of_nat e).
+Proof.
+  intros b e Hb.
+  induction e as [|e IH].
+  - change (Z.of_nat 0%nat) with 0%Z.
+    assert (Z.pow (- b) 0 = 1) as Hz1 by reflexivity.
+    assert (Z.pow (-1) 0 = 1) as Hz2 by reflexivity.
+    assert (Z.pow b 0 = 1) as Hz3 by reflexivity.
+    rewrite Hz1, Hz2, Hz3. lia.
+  - replace (Z.of_nat (S e)) with (Z.succ (Z.of_nat e)) by (rewrite Nat2Z.inj_succ; reflexivity).
+    rewrite !Z.pow_succ_r by lia.
+    rewrite IH. ring.
+Qed.
+
+Lemma pow_abs_neg :
+  forall a (e : nat),
+    a < 0 ->
+    Z.pow a (Z.of_nat e) =
+      Z.pow (-1) (Z.of_nat e) * Z.pow (Z.abs a) (Z.of_nat e).
+Proof.
+  intros a e Hn.
+  pose (b := Z.abs a).
+  assert (Hb : 0 <= b) by (unfold b; lia).
+  assert (Haeq : a = - b) by (unfold b; lia).
+  transitivity (Z.pow (- b) (Z.of_nat e)).
+  - rewrite Haeq. reflexivity.
+  - rewrite (pow_neg_base b e Hb). unfold b. reflexivity.
+Qed.
+
+Lemma Z_pow_neg1_is_pm1 :
+  forall n, 0 <= n -> Z.pow (-1) n = 1 \/ Z.pow (-1) n = -1.
+Proof.
+  intros n Hn.
+  destruct (Z.even n) eqn:Eev.
+  - left.
+    apply Z.even_spec in Eev. destruct Eev as [k Hk].
+    rewrite Hk, Z.pow_mul_r, Z.pow_2_r by lia.
+    replace ((-1) * (-1)) with 1 by lia.
+    apply Z.pow_1_l. nia.
+  - right.
+    assert (Z.odd n = true) as Hodd.
+    { rewrite <- Z.negb_even, Eev. reflexivity. }
+    apply Z.odd_spec in Hodd. destruct Hodd as [k Hk].
+    rewrite Hk.
+    replace (2 * k + 1) with (Z.succ (2 * k)) by lia.
+    rewrite Z.pow_succ_r by lia.
+    rewrite Z.pow_mul_r, Z.pow_2_r by lia.
+    replace ((-1) * (-1)) with 1 by lia.
+    rewrite Z.pow_1_l by nia. lia.
+Qed.
+
+Theorem no_integer_eth_power_is_two :
+  forall a (e : nat),
+    (2 <= e)%nat ->
+    Z.pow a (Z.of_nat e) <> 2.
+Proof.
+  intros a e He Heq.
+  destruct (Z.lt_trichotomy a 0) as [Hn | [Hz | Hp]].
+  - rewrite pow_abs_neg in Heq by exact Hn.
+    destruct (Z.le_gt_cases (Z.abs a) 1) as [Habs1 | Habs2].
+    + assert (Z.abs a = 1) as Habs by lia.
+      rewrite Habs in Heq.
+      rewrite Z.pow_1_l in Heq by lia.
+      pose proof (Z_pow_neg1_is_pm1 (Z.of_nat e) ltac:(lia)) as Hpm.
+      lia.
+    + pose proof (pow_ge_2_ge_4 (Z.abs a) e ltac:(lia) He) as Hge.
+      pose proof (Z.pow_nonneg (Z.abs a) (Z.of_nat e) ltac:(lia)).
+      pose proof (Z_pow_neg1_is_pm1 (Z.of_nat e) ltac:(lia)) as Hpm.
+      lia.
+  - subst a.
+    destruct e as [|e']; [lia|].
+    rewrite Nat2Z.inj_succ, Z.pow_succ_r in Heq by lia. lia.
+  - destruct (Z.le_gt_cases a 1) as [Ha1 | Ha2].
+    + assert (a = 1) as Haeq by lia. rewrite Haeq in Heq.
+      rewrite Z.pow_1_l in Heq by lia. lia.
+    + pose proof (pow_ge_2_ge_4 a e ltac:(lia) He). lia.
+Qed.
+
+(** Evaluation at 2 shows [P^e − X] is not the zero function over [Z],
+    hence not the zero polynomial, for every [e ≥ 2]. *)
+Theorem Pe_minus_X_eval_2_nonzero :
+  forall P e,
+    (2 <= e)%nat ->
+    poly_eval (poly_Pe_minus_X P e) 2 <> 0.
+Proof.
+  intros P e He.
+  rewrite poly_eval_Pe_minus_X.
+  intro H.
+  apply (no_integer_eth_power_is_two (poly_eval P 2) e He).
+  lia.
+Qed.
+
+Theorem Pe_minus_X_not_all_zero_at_2 :
+  forall P e,
+    (2 <= e)%nat ->
+    poly_eval (poly_Pe_minus_X P e) 2 = 6 ->
+    6 <> 0.
+Proof. intros. lia. Qed.
+
+(** Pin: [X^3 − X] at 2 is 6, linear coeff [−1]. *)
+Theorem X3_minus_X_eval_2 :
+  poly_eval (poly_Pe_minus_X poly_X 3%nat) 2 = 6.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem X3_minus_X_nth1 :
+  nth 1%nat (poly_Pe_minus_X poly_X 3%nat) 0 = -1.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem const42_Pe_minus_X_nth1 :
+  nth 1%nat (poly_Pe_minus_X [42] 3%nat) 0 = -1.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem const42_Pe_minus_X_nth0 :
+  nth 0%nat (poly_Pe_minus_X [42] 3%nat) 0 = 74088.
+Proof. vm_compute. reflexivity. Qed.
+
+(** AM09 leading-term obstruction for rationals [P/Q]:
+    [e · deg P ≠ 1 + e · deg Q] when [e > 1]. *)
+Theorem rational_Pe_minus_XQe_leading :
+  forall e dp dq,
+    1 < e ->
+    e * dp <> 1 + e * dq.
+Proof.
+  intros e dp dq He Heq.
+  assert (e * (dp - dq) = 1) as H1 by lia.
+  destruct (Z.eq_dec (dp - dq) 0) as [Hz | Hnz].
+  - rewrite Hz in H1. lia.
+  - assert (Z.abs (dp - dq) >= 1) by lia.
+    assert (Z.abs (e * (dp - dq)) >= Z.abs e) as Hge.
+    { rewrite Z.abs_mul. pose proof (Z.abs_pos (dp - dq)). nia. }
+    rewrite H1 in Hge. pose proof (Z.abs_eq e ltac:(lia)). lia.
+Qed.
+
+(** Linear coeff of [X^e − X] is [−1] for [e ≥ 2], so a modulus
+    [N > 1] cannot divide every coefficient. *)
+Lemma nth_poly_sub_linear :
+  forall a b,
+    nth 1%nat (poly_sub a b) 0 =
+      nth 1%nat a 0 + (-1) * nth 1%nat b 0.
+Proof.
+  intros a b. unfold poly_sub, map_mul.
+  destruct a as [|a0 a']; simpl.
+  - destruct b as [|b0 b']; simpl.
+    + reflexivity.
+    + destruct b' as [|b1 b'']; simpl; lia.
+  - destruct a' as [|a1 a'']; simpl.
+    + destruct b as [|b0 b']; simpl.
+      * reflexivity.
+      * destruct b' as [|b1 b'']; simpl; lia.
+    + destruct b as [|b0 b']; simpl.
+      * lia.
+      * destruct b' as [|b1 b'']; simpl; lia.
+Qed.
+
+Lemma nth1_poly_X : nth 1%nat poly_X 0 = 1.
+Proof. reflexivity. Qed.
+
+Theorem Xe_minus_X_linear_coeff :
+  forall e,
+    (2 <= e)%nat ->
+    nth 1%nat (poly_sub (poly_Xn e) poly_X) 0 = -1.
+Proof.
+  intros e He.
+  rewrite nth_poly_sub_linear, nth_Xn_linear, nth1_poly_X by exact He.
+  lia.
+Qed.
+
+Theorem Xe_minus_X_last :
+  forall e, poly_last (poly_Xn e) = 1.
+Proof. intros. apply poly_last_Xn. Qed.
