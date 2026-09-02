@@ -10,11 +10,10 @@ Open Scope Z_scope.
 (** * Coefficient polynomials over [Z], low term first
 
     Horner evaluation, addition, convolution, the identity
-    [P^e − X], degree, division by [X − a], and the prime
-    roots bound (more roots mod [p] than the degree forces
-    [p] to divide every coefficient).  Reusable; GRA / SLP
-    files instantiate these.  Polynomial GCD over [Z/NZ]
-    is not in this file. *)
+    [P^e − X], degree, division by [X − a], the prime roots
+    bound, and degree of sum / product / [P^e − X] (upper
+    bounds).  Reusable; GRA / SLP files instantiate these.
+    Polynomial GCD over [Z/NZ] is not in this file. *)
 
 (** ** Evaluation and ring operations *)
 
@@ -756,5 +755,205 @@ Proof.
               ** apply Forall_inv in Hall. exact Hall.
               ** apply Forall_inv_tail in Hall. exact Hall.
         -- exact Hr.
+Qed.
+
+(** ** Degree of sum, product, and [P^e − X]
+
+    Upper bounds: cancellation can drop degree.  Enough for the
+    nodiv-tape window [e · deg P < p−1]. *)
+
+Lemma poly_degree_nth_le :
+  forall P i, nth i P 0 <> 0 -> (i <= poly_degree P)%nat.
+Proof.
+  intros P. induction P as [|c rest IH]; intros i Hnz.
+  - destruct i; simpl in Hnz; lia.
+  - destruct i as [|i]; [lia|].
+    simpl in Hnz.
+    destruct (poly_is_zero rest) eqn:Hr.
+    + rewrite (poly_is_zero_nth rest i Hr) in Hnz. lia.
+    + rewrite (poly_degree_cons_nonzero_tail c rest Hr).
+      apply le_n_S. apply IH. exact Hnz.
+Qed.
+
+Lemma poly_degree_leading :
+  forall P, poly_is_zero P = false -> nth (poly_degree P) P 0 <> 0.
+Proof.
+  intros P. induction P as [|c rest IH]; intros Hnz.
+  - discriminate.
+  - destruct (poly_is_zero rest) eqn:Hr.
+    + rewrite poly_is_zero_cons in Hnz. rewrite Hr in Hnz. simpl in Hnz.
+      destruct (c =? 0) eqn:Hc; [discriminate|].
+      unfold poly_degree. simpl.
+      rewrite poly_degree_go_zero by exact Hr.
+      rewrite Hc. apply Z.eqb_neq. exact Hc.
+    + rewrite (poly_degree_cons_nonzero_tail c rest Hr). simpl.
+      apply IH. reflexivity.
+Qed.
+
+Lemma nth_poly_add :
+  forall a b i, nth i (poly_add a b) 0 = nth i a 0 + nth i b 0.
+Proof.
+  intros a. induction a as [|ha ta IH]; intros b i.
+  - simpl. destruct b; destruct i; simpl; lia.
+  - destruct b as [|hb tb].
+    + simpl. destruct i; lia.
+    + destruct i as [|i]; simpl; [lia | apply IH].
+Qed.
+
+Lemma nth_map_mul :
+  forall k cs i, nth i (map_mul k cs) 0 = k * nth i cs 0.
+Proof.
+  intros k cs. induction cs as [|c rest IH]; intros i.
+  - destruct i; simpl; lia.
+  - destruct i as [|i]; simpl; [lia | apply IH].
+Qed.
+
+Lemma poly_degree_zero :
+  forall P, poly_is_zero P = true -> poly_degree P = 0%nat.
+Proof.
+  intros P Hz. unfold poly_degree. apply poly_degree_go_zero. exact Hz.
+Qed.
+
+Lemma poly_degree_add_le :
+  forall a b,
+    (poly_degree (poly_add a b) <= Nat.max (poly_degree a) (poly_degree b))%nat.
+Proof.
+  intros a b.
+  destruct (poly_is_zero (poly_add a b)) eqn:Hz.
+  - rewrite (poly_degree_zero _ Hz). lia.
+  - pose proof (poly_degree_leading _ Hz) as Hlead.
+    rewrite nth_poly_add in Hlead.
+    assert (nth (poly_degree (poly_add a b)) a 0 <> 0 \/
+            nth (poly_degree (poly_add a b)) b 0 <> 0) by nia.
+    destruct H as [Ha | Hb].
+    + apply poly_degree_nth_le in Ha. lia.
+    + apply poly_degree_nth_le in Hb. lia.
+Qed.
+
+Lemma poly_degree_map_mul_le :
+  forall k A, (poly_degree (map_mul k A) <= poly_degree A)%nat.
+Proof.
+  intros k A.
+  destruct (poly_is_zero (map_mul k A)) eqn:Hz.
+  - rewrite (poly_degree_zero _ Hz). lia.
+  - pose proof (poly_degree_leading _ Hz) as Hlead.
+    rewrite nth_map_mul in Hlead.
+    assert (nth (poly_degree (map_mul k A)) A 0 <> 0) by nia.
+    apply poly_degree_nth_le in H. exact H.
+Qed.
+
+Lemma poly_degree_shift_le :
+  forall A, (poly_degree (poly_shift A) <= S (poly_degree A))%nat.
+Proof.
+  intros A. unfold poly_shift.
+  destruct (poly_is_zero A) eqn:Hz.
+  - rewrite (poly_degree_zero A Hz).
+    unfold poly_degree. simpl.
+    rewrite (poly_degree_go_zero A 1%nat 0%nat Hz). lia.
+  - rewrite (poly_degree_cons_nonzero_tail 0 A Hz). lia.
+Qed.
+
+Lemma poly_is_zero_map_mul_0 :
+  forall cs, poly_is_zero (map_mul 0 cs) = true.
+Proof. induction cs as [|x xs IH]; [reflexivity|]. simpl. exact IH. Qed.
+
+Lemma poly_is_zero_add :
+  forall a b,
+    poly_is_zero a = true ->
+    poly_is_zero b = true ->
+    poly_is_zero (poly_add a b) = true.
+Proof.
+  intros a. induction a as [|ha ta IH]; intros b Ha Hb.
+  - simpl. exact Hb.
+  - rewrite poly_is_zero_cons in Ha.
+    apply Bool.andb_true_iff in Ha. destruct Ha as [Hha Hta].
+    apply Z.eqb_eq in Hha. subst ha.
+    destruct b as [|hb tb].
+    + simpl. exact Hta.
+    + rewrite poly_is_zero_cons in Hb.
+      apply Bool.andb_true_iff in Hb. destruct Hb as [Hhb Htb].
+      apply Z.eqb_eq in Hhb. subst hb.
+      simpl. apply IH; [exact Hta | exact Htb].
+Qed.
+
+Lemma poly_mul_zero_l :
+  forall A B, poly_is_zero A = true -> poly_is_zero (poly_mul A B) = true.
+Proof.
+  intros A B. induction A as [|c rest IH]; intros Hz.
+  - reflexivity.
+  - rewrite poly_is_zero_cons in Hz.
+    apply Bool.andb_true_iff in Hz. destruct Hz as [Hc Hr].
+    apply Z.eqb_eq in Hc. subst c. simpl.
+    apply poly_is_zero_add.
+    + apply poly_is_zero_map_mul_0.
+    + unfold poly_shift. rewrite poly_is_zero_cons. simpl. apply IH. exact Hr.
+Qed.
+
+Lemma poly_degree_mul_le :
+  forall A B,
+    (poly_degree (poly_mul A B) <= poly_degree A + poly_degree B)%nat.
+Proof.
+  intros A B. induction A as [|ha ta IH].
+  - simpl. unfold poly_degree. simpl. lia.
+  - simpl.
+    pose proof (poly_degree_add_le (map_mul ha B) (poly_shift (poly_mul ta B))) as Hadd.
+    pose proof (poly_degree_map_mul_le ha B) as Hmap.
+    pose proof (poly_degree_shift_le (poly_mul ta B)) as Hsh.
+    destruct (poly_is_zero ta) eqn:Hta.
+    + unfold poly_degree at 2. simpl.
+      rewrite (poly_degree_go_zero ta 1%nat (if ha =? 0 then 0%nat else 0%nat) Hta).
+      destruct (ha =? 0); simpl;
+        (assert (Hzs : poly_is_zero (poly_shift (poly_mul ta B)) = true) by
+           (unfold poly_shift; rewrite poly_is_zero_cons; simpl;
+            apply poly_mul_zero_l; exact Hta);
+         rewrite (poly_degree_zero _ Hzs) in Hadd; lia).
+    + rewrite (poly_degree_cons_nonzero_tail ha ta Hta). lia.
+Qed.
+
+Lemma poly_degree_pow_le :
+  forall P e, (poly_degree (poly_pow P e) <= e * poly_degree P)%nat.
+Proof.
+  intros P e. induction e as [|e IH].
+  - simpl. unfold poly_degree, poly_pow. simpl. lia.
+  - cbn [poly_pow].
+    pose proof (poly_degree_mul_le P (poly_pow P e)) as Hm.
+    lia.
+Qed.
+
+Lemma poly_degree_X_is_1 : poly_degree poly_X = 1%nat.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma poly_degree_sub_le :
+  forall a b,
+    (poly_degree (poly_sub a b) <= Nat.max (poly_degree a) (poly_degree b))%nat.
+Proof.
+  intros a b. unfold poly_sub.
+  pose proof (poly_degree_add_le a (map_mul (-1) b)) as Hadd.
+  pose proof (poly_degree_map_mul_le (-1) b) as Hmap.
+  lia.
+Qed.
+
+Lemma poly_degree_Pe_minus_X_le :
+  forall P e,
+    (poly_degree (poly_Pe_minus_X P e) <=
+       Nat.max (e * poly_degree P) 1)%nat.
+Proof.
+  intros P e. unfold poly_Pe_minus_X, poly_sub.
+  pose proof (poly_degree_add_le (poly_pow P e) (map_mul (-1) poly_X)) as Hadd.
+  pose proof (poly_degree_pow_le P e) as Hpow.
+  pose proof (poly_degree_map_mul_le (-1) poly_X) as Hmap.
+  rewrite poly_degree_X_is_1 in Hmap.
+  lia.
+Qed.
+
+Theorem poly_degree_Pe_minus_X_e3_degP_le3_lt10 :
+  forall P,
+    (poly_degree P <= 3)%nat ->
+    (poly_degree (poly_Pe_minus_X P 3%nat) < 10)%nat.
+Proof.
+  intros P Hd.
+  pose proof (poly_degree_Pe_minus_X_le P 3%nat) as Hle.
+  assert ((3 * poly_degree P <= 9)%nat) by lia.
+  lia.
 Qed.
 
