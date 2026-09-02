@@ -1,4 +1,5 @@
 From Stdlib Require Import ZArith.
+From Stdlib Require Import Znumtheory.
 From Stdlib Require Import Lia.
 From Stdlib Require Import List.
 From Stdlib Require Import Bool.
@@ -9,9 +10,11 @@ Open Scope Z_scope.
 (** * Coefficient polynomials over [Z], low term first
 
     Horner evaluation, addition, convolution, the identity
-    [P^e − X], degree, and division by [X − a].  Reusable;
-    GRA / SLP files instantiate these.  Polynomial GCD over
-    [Z/NZ] is not in this file. *)
+    [P^e − X], degree, division by [X − a], and the prime
+    roots bound (more roots mod [p] than the degree forces
+    [p] to divide every coefficient).  Reusable; GRA / SLP
+    files instantiate these.  Polynomial GCD over [Z/NZ]
+    is not in this file. *)
 
 (** ** Evaluation and ring operations *)
 
@@ -560,5 +563,188 @@ Theorem const_Pe_minus_X_nth1 :
 Proof.
   intros c e. unfold poly_Pe_minus_X. rewrite poly_pow_singleton.
   unfold poly_sub, map_mul, poly_add, poly_X. simpl. lia.
+Qed.
+
+(** ** Prime roots bound
+
+    If [P] vanishes at more distinct residues mod a prime [p]
+    than [poly_degree P], then [p] divides every coefficient.
+    The bound is strict: [X^{p−1} − 1] vanishes on [𝔽_p*] and
+    is not the zero polynomial mod [p]. *)
+
+Lemma poly_is_zero_cons :
+  forall c rest, poly_is_zero (c :: rest) = (c =? 0) && poly_is_zero rest.
+Proof. reflexivity. Qed.
+
+Lemma poly_is_zero_nth :
+  forall P i, poly_is_zero P = true -> nth i P 0 = 0.
+Proof.
+  intros P. induction P as [|c rest IH]; intros i Hz.
+  - destruct i; reflexivity.
+  - simpl in Hz. apply Bool.andb_true_iff in Hz. destruct Hz as [Hc Hr].
+    unfold Z.eqb in Hc. destruct c; try discriminate.
+    destruct i as [|i]; [reflexivity|]. apply IH. exact Hr.
+Qed.
+
+Lemma poly_div_Xa_zero :
+  forall P a,
+    poly_is_zero P = true ->
+    poly_is_zero (fst (poly_div_Xa P a)) = true /\ snd (poly_div_Xa P a) = 0.
+Proof.
+  intros P a Hz. revert a Hz.
+  induction P as [|c rest IH]; intros a Hz.
+  - simpl. split; reflexivity.
+  - rewrite poly_is_zero_cons in Hz.
+    apply Bool.andb_true_iff in Hz. destruct Hz as [Hc Hr].
+    apply Z.eqb_eq in Hc. subst c.
+    specialize (IH a Hr).
+    simpl. destruct (poly_div_Xa rest a) as [Qrest rrest] eqn:Hqr.
+    destruct IH as [HQ0 Hr0].
+    simpl in HQ0, Hr0. subst rrest.
+    split.
+    + change (poly_is_zero (0 :: Qrest) = true).
+      rewrite poly_is_zero_cons.
+      apply Bool.andb_true_iff. split; [reflexivity | exact HQ0].
+    + simpl. lia.
+Qed.
+
+Lemma poly_divides_from_div :
+  forall P a p,
+    (forall i, (p | nth i (fst (poly_div_Xa P a)) 0)) ->
+    (p | snd (poly_div_Xa P a)) ->
+    forall i, (p | nth i P 0).
+Proof.
+  intros P a p. induction P as [|c rest IH]; intros HQ Hr i.
+  - destruct i; apply Z.divide_0_r.
+  - simpl in HQ, Hr.
+    destruct (poly_div_Xa rest a) as [Qrest rrest] eqn:Hqr.
+    simpl in HQ, Hr.
+    assert (Hrr : (p | rrest)) by (specialize (HQ 0%nat); simpl in HQ; exact HQ).
+    assert (HQrest : forall j, (p | nth j Qrest 0)) by
+      (intros j; specialize (HQ (S j)); simpl in HQ; exact HQ).
+    assert (Hc : (p | c)).
+    { pose proof (Z.divide_mul_r p a rrest Hrr) as Hmul.
+      pose proof (Z.divide_sub_r p (c + a * rrest) (a * rrest) Hr Hmul) as Hsub.
+      replace (c + a * rrest - a * rrest) with c in Hsub by ring.
+      exact Hsub. }
+    destruct i as [|i]; [simpl; exact Hc|].
+    simpl. apply IH.
+    + intros j. simpl. exact (HQrest j).
+    + simpl. exact Hrr.
+Qed.
+
+Lemma poly_degree_div_drop :
+  forall P a,
+    poly_is_zero (fst (poly_div_Xa P a)) = false ->
+    (poly_degree (fst (poly_div_Xa P a)) < poly_degree P)%nat.
+Proof.
+  intros P. induction P as [|c rest IH]; intros a HzQ.
+  - simpl in HzQ. discriminate.
+  - simpl. destruct (poly_div_Xa rest a) as [Qrest rrest] eqn:Hqr.
+    simpl. simpl in HzQ.
+    destruct (poly_is_zero rest) eqn:Hrest.
+    + pose proof (poly_div_Xa_zero rest a Hrest) as Hzrest.
+      rewrite Hqr in Hzrest. simpl in Hzrest.
+      destruct Hzrest as [HQ0 Hr0]. subst rrest.
+      rewrite Hqr in HzQ. simpl in HzQ. rewrite HQ0 in HzQ.
+      discriminate.
+    + rewrite (poly_degree_cons_nonzero_tail c rest Hrest).
+      destruct (poly_is_zero Qrest) eqn:HQrest.
+      * unfold poly_degree. simpl.
+        rewrite (poly_degree_go_zero Qrest 1%nat (if rrest =? 0 then 0%nat else 0%nat) HQrest).
+        destruct (rrest =? 0); lia.
+      * rewrite (poly_degree_cons_nonzero_tail rrest Qrest HQrest).
+        assert (Hlt : (poly_degree Qrest < poly_degree rest)%nat).
+        { replace Qrest with (fst (poly_div_Xa rest a)) by (rewrite Hqr; reflexivity).
+          apply (IH a). rewrite Hqr; simpl; exact HQrest. }
+        lia.
+Qed.
+
+Fixpoint pairwise_distinct_mod (p : Z) (rs : list Z) : Prop :=
+  match rs with
+  | nil => True
+  | a :: rest =>
+      Forall (fun b => ~ (p | b - a)) rest /\
+      pairwise_distinct_mod p rest
+  end.
+
+Lemma Zprime_div_mul :
+  forall p a b, Z.prime p -> (p | a * b) -> (p | a) \/ (p | b).
+Proof.
+  intros p a b Hp Hab.
+  apply (Z.divide_prime_mul a b p Hp). exact Hab.
+Qed.
+
+Lemma poly_div_other_root :
+  forall p P a b,
+    Z.prime p ->
+    (p | poly_eval P a) ->
+    (p | poly_eval P b) ->
+    ~ (p | b - a) ->
+    (p | poly_eval (fst (poly_div_Xa P a)) b).
+Proof.
+  intros p P a b Hp Ha Hb Hne.
+  pose proof (poly_eval_diff_factor P a b) as Hdiff.
+  assert (Hsub : (p | poly_eval P b - poly_eval P a)) by
+    (apply Z.divide_sub_r; [exact Hb | exact Ha]).
+  rewrite Hdiff in Hsub.
+  destruct (Zprime_div_mul p (b - a) (poly_eval (fst (poly_div_Xa P a)) b) Hp Hsub)
+    as [Hba | HQ]; [exfalso; apply Hne; exact Hba | exact HQ].
+Qed.
+
+Lemma poly_div_roots_quotient :
+  forall p P a roots,
+    Z.prime p ->
+    Forall (fun b => ~ (p | b - a)) roots ->
+    (p | poly_eval P a) ->
+    Forall (fun b => (p | poly_eval P b)) roots ->
+    Forall (fun b => (p | poly_eval (fst (poly_div_Xa P a)) b)) roots.
+Proof.
+  intros p P a roots Hp.
+  induction roots as [|b rest IH]; intros Hdist Ha Hall.
+  - constructor.
+  - apply Forall_cons.
+    + apply (poly_div_other_root p P a b Hp Ha);
+        [apply Forall_inv in Hall; exact Hall
+        |apply Forall_inv in Hdist; exact Hdist].
+    + apply IH.
+      * apply Forall_inv_tail in Hdist. exact Hdist.
+      * exact Ha.
+      * apply Forall_inv_tail in Hall. exact Hall.
+Qed.
+
+Theorem poly_prime_roots_divides :
+  forall (p : Z) (roots : list Z) (P : list Z),
+    Z.prime p ->
+    pairwise_distinct_mod p roots ->
+    (poly_degree P < length roots)%nat ->
+    Forall (fun a => (p | poly_eval P a)) roots ->
+    forall i, (p | nth i P 0).
+Proof.
+  intros p roots P Hp.
+  revert P.
+  induction roots as [|a roots' IH]; intros P Hdist Hdeg Hall i.
+  - simpl in Hdeg. lia.
+  - destruct (poly_is_zero P) eqn:HzP.
+    + rewrite (poly_is_zero_nth P i HzP). apply Z.divide_0_r.
+    + set (Q := fst (poly_div_Xa P a)).
+      set (r := snd (poly_div_Xa P a)).
+      assert (Hr : (p | r)).
+      { unfold r. rewrite poly_div_Xa_rem. apply Forall_inv in Hall. exact Hall. }
+      destruct (poly_is_zero Q) eqn:HzQ.
+      * apply (poly_divides_from_div P a p).
+        -- intros j. unfold Q in HzQ. rewrite (poly_is_zero_nth _ j HzQ).
+           apply Z.divide_0_r.
+        -- exact Hr.
+      * destruct Hdist as [Hfa Hdist'].
+        apply (poly_divides_from_div P a p).
+        -- intros j. unfold Q in HzQ.
+           apply (IH (fst (poly_div_Xa P a)) Hdist').
+           ++ pose proof (poly_degree_div_drop P a HzQ) as Hdrop.
+              simpl in Hdeg. lia.
+           ++ apply (poly_div_roots_quotient p P a roots' Hp Hfa).
+              ** apply Forall_inv in Hall. exact Hall.
+              ** apply Forall_inv_tail in Hall. exact Hall.
+        -- exact Hr.
 Qed.
 
