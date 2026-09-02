@@ -467,6 +467,16 @@ Proof.
   rewrite (poly_div_Xa_eval P a x), poly_div_Xa_rem. ring.
 Qed.
 
+Lemma poly_eval_cong :
+  forall P a x m,
+    (m | x - a) ->
+    (m | poly_eval P x - poly_eval P a).
+Proof.
+  intros P a x m Hm.
+  rewrite poly_eval_diff_factor.
+  apply Z.divide_mul_l. exact Hm.
+Qed.
+
 Lemma poly_degree_nil : poly_degree [] = 0%nat.
 Proof. reflexivity. Qed.
 
