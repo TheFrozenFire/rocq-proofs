@@ -1230,3 +1230,82 @@ Theorem X9_minus_X_eval_2 :
   poly_eval (poly_Pe_minus_X (poly_pow poly_X 3%nat) 3%nat) 2 = 510.
 Proof. vm_compute. reflexivity. Qed.
 
+(** ** [X^n − 1]
+
+    Degree [n] for [n ≥ 1], constant [−1], leading [1].  Used to
+    bound the exponent of [𝔽_p*]: more than [n] roots forces
+    [p] to divide every coefficient, hence divide [1]. *)
+
+Lemma poly_Xn_nonzero : forall n, poly_is_zero (poly_Xn n) = false.
+Proof.
+  intros n. induction n as [|n IH].
+  - reflexivity.
+  - unfold poly_Xn. change (zeros (S n) ++ [1]) with (0 :: zeros n ++ [1]).
+    rewrite poly_is_zero_cons. simpl. exact IH.
+Qed.
+
+Lemma poly_degree_Xn : forall n, poly_degree (poly_Xn n) = n.
+Proof.
+  intros n. induction n as [|n IH].
+  - reflexivity.
+  - unfold poly_Xn. change (zeros (S n) ++ [1]) with (0 :: zeros n ++ [1]).
+    rewrite (poly_degree_cons_nonzero_tail 0 (zeros n ++ [1])).
+    + change (zeros n ++ [1]) with (poly_Xn n). rewrite IH. reflexivity.
+    + exact (poly_Xn_nonzero n).
+Qed.
+
+Lemma nth_Xn :
+  forall n i,
+    nth i (poly_Xn n) 0 = if Nat.eq_dec i n then 1 else 0.
+Proof.
+  intros n. induction n as [|n IH]; intros i.
+  - destruct i as [|i]; simpl.
+    + destruct (Nat.eq_dec 0%nat 0%nat); [reflexivity | lia].
+    + destruct (Nat.eq_dec (S i) 0%nat); [lia | destruct i; reflexivity].
+  - unfold poly_Xn. change (zeros (S n) ++ [1]) with (0 :: zeros n ++ [1]).
+    destruct i as [|i]; simpl.
+    + destruct (Nat.eq_dec 0%nat (S n)); [lia | reflexivity].
+    + change (zeros n ++ [1]) with (poly_Xn n). rewrite IH.
+      destruct (Nat.eq_dec i n) as [Heq | Hne];
+        destruct (Nat.eq_dec (S i) (S n)) as [HeqS | HneS];
+        try reflexivity; lia.
+Qed.
+
+Definition poly_Xn_minus_1 (n : nat) : list Z := poly_sub (poly_Xn n) [1].
+
+Lemma poly_eval_Xn_minus_1 :
+  forall n x, poly_eval (poly_Xn_minus_1 n) x = Z.pow x (Z.of_nat n) - 1.
+Proof.
+  intros n x. unfold poly_Xn_minus_1.
+  rewrite poly_eval_sub, poly_eval_Xn. unfold poly_eval. lia.
+Qed.
+
+Lemma poly_degree_Xn_minus_1 :
+  forall n, (0 < n)%nat -> poly_degree (poly_Xn_minus_1 n) = n.
+Proof.
+  intros n Hn. unfold poly_Xn_minus_1, poly_sub.
+  rewrite poly_degree_add.
+  - rewrite poly_degree_Xn, (poly_degree_map_mul (-1) [1]) by lia.
+    change (poly_degree [1]) with 0%nat. lia.
+  - rewrite poly_degree_Xn, (poly_degree_map_mul (-1) [1]) by lia.
+    change (poly_degree [1]) with 0%nat. lia.
+Qed.
+
+Lemma Xn_minus_1_nth0 :
+  forall n, (1 <= n)%nat -> nth 0%nat (poly_Xn_minus_1 n) 0 = -1.
+Proof.
+  intros n Hn. unfold poly_Xn_minus_1, poly_sub.
+  rewrite nth_poly_add, nth_map_mul, nth_Xn.
+  destruct n as [|n]; [lia|]. simpl. lia.
+Qed.
+
+Lemma Xn_minus_1_leading :
+  forall n, (1 <= n)%nat -> nth n (poly_Xn_minus_1 n) 0 = 1.
+Proof.
+  intros n Hn. unfold poly_Xn_minus_1, poly_sub.
+  rewrite nth_poly_add, nth_map_mul, nth_Xn.
+  destruct n as [|n]; [lia|].
+  destruct (Nat.eq_dec (S n) (S n)) as [_ | Hne]; [| lia].
+  cbn [nth map_mul]. destruct n; reflexivity.
+Qed.
+

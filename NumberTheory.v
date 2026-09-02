@@ -3,6 +3,7 @@ From Stdlib Require Import Znumtheory.
 From Stdlib Require Import Lia.
 From Stdlib Require Import Bool.
 From Stdlib Require Import Zmod.
+From Stdlib Require Import Wf_nat.
 
 Open Scope Z_scope.
 
@@ -65,6 +66,29 @@ Qed.
 Lemma powm_1_pow :
   forall k n, n <> 0 -> 0 <= k -> powm 1 k n = 1 mod n.
 Proof. intros. unfold powm. now rewrite Z.pow_1_l. Qed.
+
+Lemma powm_mul_base :
+  forall a b e n,
+    n <> 0 -> 0 <= e ->
+    powm (a * b) e n = (powm a e n * powm b e n) mod n.
+Proof.
+  intros a b e n Hn He. unfold powm.
+  rewrite Z.pow_mul_l. apply Z.mul_mod; lia.
+Qed.
+
+Lemma powm_reduce_factor :
+  forall a e p q,
+    0 < p -> 0 < q -> 0 <= e ->
+    powm a e (p * q) mod p = powm a e p.
+Proof.
+  intros a e p q Hp Hq He. unfold powm.
+  set (quot := a ^ e / (p * q)).
+  set (rem := a ^ e mod (p * q)).
+  replace (a ^ e mod p) with (((p * q) * quot + rem) mod p).
+  2: { unfold quot, rem. pose proof (Z.div_mod (a ^ e) (p * q) ltac:(nia)). congruence. }
+  replace ((p * q) * quot + rem) with (rem + (q * quot) * p) by ring.
+  rewrite Z.mod_add by lia. reflexivity.
+Qed.
 
 (** If [u² ≡ 0 (mod n)] then [(1+u)^m ≡ 1 + m u (mod n)].
     Paillier ([u = N], [n = N²]) and Euler-on-[p²] ([u] a multiple
@@ -998,3 +1022,126 @@ Proof.
   apply Z.mul_reg_l in Hmform; [| apply Z.pow_nonzero; lia].
   symmetry. exact Hmform.
 Qed.
+
+(** ** Prime divisors and coprime factors of an lcm
+
+    Used to produce an element of order [lcm(ord a, ord b)] in a
+    commutative unit group: split the lcm into coprime factors. *)
+
+Lemma exists_prime_divisor :
+  forall n, 1 < n -> exists p, Z.prime p /\ (p | n).
+Proof.
+  intros n Hn.
+  remember (Z.to_nat n) as k eqn:Hk.
+  revert n Hn Hk.
+  induction k as [k IH] using (well_founded_induction lt_wf).
+  intros n Hn Hk.
+  destruct (prime_dec n) as [Hp | Hnp].
+  - exists n. split; [apply prime_alt; exact Hp | apply Z.divide_refl].
+  - destruct (not_prime_divide n Hn Hnp) as [d [[Hd1 Hd2] Hdiv]].
+    assert (Z.to_nat d < k)%nat.
+    { subst k. apply Z2Nat.inj_lt; lia. }
+    destruct (IH (Z.to_nat d) ltac:(lia) d Hd1 eq_refl) as [p [Hp Hpd]].
+    exists p. split; [exact Hp|].
+    apply (Z.divide_trans p d n); [exact Hpd | exact Hdiv].
+Qed.
+
+Lemma lcm_scale_pos :
+  forall p a b,
+    0 < p -> 0 < a -> 0 < b ->
+    Z.lcm (p * a) (p * b) = p * Z.lcm a b.
+Proof.
+  intros p a b Hp Ha Hb.
+  unfold Z.lcm.
+  assert (Hg : Z.gcd (p * a) (p * b) = p * Z.gcd a b).
+  { apply Z.gcd_mul_mono_l_nonneg. lia. }
+  rewrite Hg.
+  rewrite (Z.div_mul_cancel_l b (Z.gcd a b) p);
+    [| intro Hz; apply Z.gcd_eq_0_l in Hz; lia | lia].
+  rewrite <- Z.mul_assoc, Z.abs_mul, (Z.abs_eq p) by lia.
+  reflexivity.
+Qed.
+
+Lemma lcm_coprime_factors :
+  forall m n,
+    0 < m -> 0 < n ->
+    exists m' n',
+      0 < m' /\ 0 < n' /\
+      (m' | m) /\ (n' | n) /\ Z.gcd m' n' = 1 /\ m' * n' = Z.lcm m n.
+Proof.
+  intros m n. remember (Z.to_nat m + Z.to_nat n)%nat as s eqn:Hs.
+  revert m n Hs.
+  induction s as [s IH] using (well_founded_induction lt_wf).
+  intros m n Hs Hm Hn.
+  destruct (Z.eq_dec (Z.gcd m n) 1) as [Hg1 | _Hgn].
+  - assert (Z.lcm m n = m * n) as Hlcm.
+    { unfold Z.lcm. rewrite Hg1, Z.div_1_r, Z.abs_eq by nia. reflexivity. }
+    exists m, n. repeat split;
+      [lia | lia | apply Z.divide_refl | apply Z.divide_refl | exact Hg1 | lia].
+  - assert (1 < Z.gcd m n) as Hdgt.
+    { pose proof (Z.gcd_nonneg m n) as Hnn.
+      destruct (Z.eq_dec (Z.gcd m n) 0) as [Hz | _Hnz].
+      - apply Z.gcd_eq_0_l in Hz. lia.
+      - lia. }
+    destruct (exists_prime_divisor (Z.gcd m n) Hdgt) as [p [Hp Hpd]].
+    assert (Hpm : (p | m)).
+    { apply (Z.divide_trans p (Z.gcd m n) m); [exact Hpd | apply Z.gcd_divide_l]. }
+    assert (Hpn : (p | n)).
+    { apply (Z.divide_trans p (Z.gcd m n) n); [exact Hpd | apply Z.gcd_divide_r]. }
+    pose proof (Z.prime_ge_2 p Hp).
+    destruct Hpm as [m1 Hm1]. destruct Hpn as [n1 Hn1].
+    assert (0 < m1) by nia. assert (0 < n1) by nia.
+    assert ((Z.to_nat m1 + Z.to_nat n1 < s)%nat).
+    { subst s. rewrite Hm1, Hn1.
+      apply Nat.add_lt_mono; apply Z2Nat.inj_lt; nia. }
+    destruct (IH (Z.to_nat m1 + Z.to_nat n1)%nat ltac:(lia) m1 n1
+                 eq_refl ltac:(lia) ltac:(lia))
+      as [m1' [n1' [Hm1pos [Hn1pos [Hm1d [Hn1d [Hg' Hprod]]]]]]].
+    assert (Hlcmp : Z.lcm m n = p * Z.lcm m1 n1).
+    { rewrite Hm1, Hn1, (Z.mul_comm m1 p), (Z.mul_comm n1 p).
+      apply lcm_scale_pos; lia. }
+    destruct (Z.eq_dec (m1' mod p) 0) as [Hdivm | Hndivm].
+    + exists (p * m1'), n1'.
+      split; [nia|]. split; [lia|].
+      split; [destruct Hm1d as [k Hk]; exists k; nia|].
+      split; [destruct Hn1d as [k Hk]; exists (p * k); nia|].
+      split.
+      { change (Z.gcd (p * m1') n1' = 1).
+        apply Z.coprime_mul_l.
+        - apply Z.coprime_prime_l; [exact Hp|].
+          intros Hpn1.
+          apply (proj1 (Z.mod_divide m1' p ltac:(lia))) in Hdivm.
+          assert (HpG : (p | Z.gcd m1' n1')).
+          { apply Z.gcd_greatest; [exact Hdivm | exact Hpn1]. }
+          rewrite Hg' in HpG. apply Z.divide_1_r in HpG. lia.
+        - exact Hg'. }
+      nia.
+    + exists m1', (p * n1').
+      split; [lia|]. split; [nia|].
+      split; [destruct Hm1d as [k Hk]; exists (p * k); nia|].
+      split; [destruct Hn1d as [k Hk]; exists k; nia|].
+      split.
+      { change (Z.gcd m1' (p * n1') = 1).
+        apply Z.coprime_mul_r.
+        - apply coprime_comm. apply Z.coprime_prime_l; [exact Hp|].
+          intros Hpm1.
+          apply Hndivm. apply Z.mod_divide; [lia | exact Hpm1].
+        - exact Hg'. }
+      nia.
+Qed.
+
+Lemma coprime_powm :
+  forall a k n,
+    1 < n -> 0 <= k ->
+    Z.coprime a n ->
+    Z.coprime (powm a k n) n.
+Proof.
+  intros a k n Hn Hk Hcop. unfold powm, Z.coprime.
+  rewrite Z.gcd_mod_l by lia.
+  replace k with (Z.of_nat (Z.to_nat k)) by (apply Z2Nat.id; lia).
+  induction (Z.to_nat k) as [|t IH].
+  - rewrite Z.pow_0_r. apply Z.gcd_1_l.
+  - rewrite Nat2Z.inj_succ, Z.pow_succ_r by lia.
+    apply Z.coprime_mul_l; [exact Hcop | exact IH].
+Qed.
+
