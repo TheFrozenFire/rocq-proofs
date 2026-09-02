@@ -1,15 +1,17 @@
 From Stdlib Require Import ZArith.
 From Stdlib Require Import Lia.
 From Stdlib Require Import List.
+From Stdlib Require Import Bool.
 Import ListNotations.
 
 Open Scope Z_scope.
 
 (** * Coefficient polynomials over [Z], low term first
 
-    Horner evaluation, addition, convolution, and the identity
-    [P^e − X].  Reusable; GRA / SLP files instantiate these.
-    Polynomial GCD over [Z/NZ] is not in this file. *)
+    Horner evaluation, addition, convolution, the identity
+    [P^e − X], degree, and division by [X − a].  Reusable;
+    GRA / SLP files instantiate these.  Polynomial GCD over
+    [Z/NZ] is not in this file. *)
 
 (** ** Evaluation and ring operations *)
 
@@ -328,9 +330,17 @@ Theorem Pe_minus_X_not_all_zero_at_2 :
 Proof. intros. lia. Qed.
 
 (** Pin: [X^3 − X] at 2 is 6, linear coeff [−1]. *)
+Lemma poly_eval_X3_minus_X :
+  forall a, poly_eval (poly_Pe_minus_X poly_X 3%nat) a = a * a * a - a.
+Proof.
+  intros a. rewrite poly_eval_Pe_minus_X, poly_eval_X.
+  change (Z.of_nat 3%nat) with (Z.succ (Z.succ 1)).
+  rewrite !Z.pow_succ_r, Z.pow_1_r by lia. ring.
+Qed.
+
 Theorem X3_minus_X_eval_2 :
   poly_eval (poly_Pe_minus_X poly_X 3%nat) 2 = 6.
-Proof. vm_compute. reflexivity. Qed.
+Proof. rewrite poly_eval_X3_minus_X. lia. Qed.
 
 Theorem X3_minus_X_nth1 :
   nth 1%nat (poly_Pe_minus_X poly_X 3%nat) 0 = -1.
@@ -398,3 +408,157 @@ Qed.
 Theorem Xe_minus_X_last :
   forall e, poly_last (poly_Xn e) = 1.
 Proof. intros. apply poly_last_Xn. Qed.
+
+(** ** Degree and division by [X − a]
+
+    Low-term-first.  [P(X) = (X − a) Q(X) + P(a)] over [Z]. *)
+
+Fixpoint poly_degree_go (cs : list Z) (idx best : nat) : nat :=
+  match cs with
+  | nil => best
+  | c :: rest =>
+      poly_degree_go rest (S idx) (if c =? 0 then best else idx)
+  end.
+
+Definition poly_degree (cs : list Z) : nat :=
+  poly_degree_go cs 0%nat 0%nat.
+
+Definition poly_is_zero (cs : list Z) : bool :=
+  forallb (fun z => z =? 0) cs.
+
+Fixpoint poly_div_Xa (P : list Z) (a : Z) : list Z * Z :=
+  match P with
+  | nil => ([], 0)
+  | c :: rest =>
+      let qr := poly_div_Xa rest a in
+      (snd qr :: fst qr, c + a * snd qr)
+  end.
+
+Lemma poly_div_Xa_eval :
+  forall P a x,
+    poly_eval P x =
+      (x - a) * poly_eval (fst (poly_div_Xa P a)) x + snd (poly_div_Xa P a).
+Proof.
+  intros P a x. induction P as [|c rest IH]; simpl.
+  - ring.
+  - destruct (poly_div_Xa rest a) as [Qrest rrest] eqn:Hqr.
+    simpl in IH. simpl.
+    rewrite IH. ring.
+Qed.
+
+Lemma poly_div_Xa_rem :
+  forall P a, snd (poly_div_Xa P a) = poly_eval P a.
+Proof.
+  intros P a. induction P as [|c rest IH]; simpl.
+  - reflexivity.
+  - destruct (poly_div_Xa rest a) as [Qrest rrest] eqn:Hqr.
+    simpl in IH. simpl. rewrite IH. reflexivity.
+Qed.
+
+Lemma poly_eval_diff_factor :
+  forall P a x,
+    poly_eval P x - poly_eval P a =
+      (x - a) * poly_eval (fst (poly_div_Xa P a)) x.
+Proof.
+  intros P a x.
+  rewrite (poly_div_Xa_eval P a x), poly_div_Xa_rem. ring.
+Qed.
+
+Lemma poly_degree_nil : poly_degree [] = 0%nat.
+Proof. reflexivity. Qed.
+
+Lemma poly_is_zero_eval :
+  forall P x, poly_is_zero P = true -> poly_eval P x = 0.
+Proof.
+  intros P x H.
+  induction P as [|c rest IH]; simpl in *; [reflexivity|].
+  apply Bool.andb_true_iff in H. destruct H as [Hc Hr].
+  unfold Z.eqb in Hc. destruct c; try discriminate. rewrite IH by exact Hr. ring.
+Qed.
+
+Lemma poly_degree_go_zero :
+  forall cs idx best,
+    poly_is_zero cs = true ->
+    poly_degree_go cs idx best = best.
+Proof.
+  intros cs. induction cs as [|c rest IH]; intros idx best Hz.
+  - reflexivity.
+  - simpl in Hz. apply Bool.andb_true_iff in Hz. destruct Hz as [Hc Hr].
+    unfold Z.eqb in Hc. destruct c; try discriminate. simpl. apply IH. exact Hr.
+Qed.
+
+Lemma poly_degree_go_ignore_best :
+  forall cs idx b1 b2,
+    poly_is_zero cs = false ->
+    poly_degree_go cs idx b1 = poly_degree_go cs idx b2.
+Proof.
+  intros cs. induction cs as [|c rest IH]; intros idx b1 b2 Hnz.
+  - discriminate.
+  - simpl. destruct (c =? 0) eqn:Hc.
+    + destruct (poly_is_zero rest) eqn:Hr.
+      * change (poly_is_zero (c :: rest)) with ((c =? 0) && poly_is_zero rest) in Hnz.
+        rewrite Hc, Hr in Hnz. discriminate.
+      * apply IH. reflexivity.
+    + reflexivity.
+Qed.
+
+Lemma poly_degree_go_shift :
+  forall cs idx best,
+    poly_is_zero cs = false ->
+    poly_degree_go cs (S idx) best = S (poly_degree_go cs idx best).
+Proof.
+  intros cs. induction cs as [|c rest IH]; intros idx best Hnz.
+  - discriminate.
+  - simpl. destruct (c =? 0) eqn:Hc.
+    + destruct (poly_is_zero rest) eqn:Hr.
+      * change (poly_is_zero (c :: rest)) with ((c =? 0) && poly_is_zero rest) in Hnz.
+        rewrite Hc, Hr in Hnz. discriminate.
+      * apply IH. reflexivity.
+    + destruct (poly_is_zero rest) eqn:Hr.
+      * rewrite !poly_degree_go_zero by exact Hr. reflexivity.
+      * rewrite (IH (S idx) (S idx)); [|reflexivity].
+        rewrite (poly_degree_go_ignore_best rest (S idx) (S idx) idx).
+        2: rewrite Hr; reflexivity.
+        reflexivity.
+Qed.
+
+Lemma poly_degree_cons_nonzero_tail :
+  forall c rest,
+    poly_is_zero rest = false ->
+    poly_degree (c :: rest) = S (poly_degree rest).
+Proof.
+  intros c rest Hnz.
+  unfold poly_degree. simpl.
+  rewrite (poly_degree_go_shift rest 0%nat (if c =? 0 then 0%nat else 0%nat) Hnz).
+  destruct (c =? 0); reflexivity.
+Qed.
+
+Theorem poly_degree_X3_minus_X :
+  poly_degree (poly_Pe_minus_X poly_X 3%nat) = 3%nat.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem poly_degree_X7_minus_X :
+  poly_degree (poly_Pe_minus_X poly_X 7%nat) = 7%nat.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma poly_mul_singletons :
+  forall a b, poly_mul [a] [b] = [a * b].
+Proof. intros. unfold poly_mul, map_mul, poly_shift, poly_add. simpl. f_equal. lia. Qed.
+
+Lemma poly_pow_singleton :
+  forall c e, poly_pow [c] e = [Z.pow c (Z.of_nat e)].
+Proof.
+  intros c e. induction e as [|e IH].
+  - reflexivity.
+  - cbn [poly_pow]. rewrite IH, poly_mul_singletons.
+    f_equal. rewrite Nat2Z.inj_succ, Z.pow_succ_r by lia. ring.
+Qed.
+
+Theorem const_Pe_minus_X_nth1 :
+  forall c (e : nat),
+    nth 1%nat (poly_Pe_minus_X [c] e) 0 = -1.
+Proof.
+  intros c e. unfold poly_Pe_minus_X. rewrite poly_pow_singleton.
+  unfold poly_sub, map_mul, poly_add, poly_X. simpl. lia.
+Qed.
+
