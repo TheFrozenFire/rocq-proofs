@@ -111,11 +111,18 @@ invisible to `Print Assumptions`.  Use:
 |---|---|
 | `Definition foo_named : Prop := <claim>.` **unused** | **Refuse.** The harness lists it. Nothing depends on it. |
 | `Definition foo_named : Prop := <claim>.` taken as a **hypothesis** | **Weakness.** The consumer is weaker by exactly that Prop. `Print Assumptions` stays Closed. |
-| `NamedRefuse` constructor | Refuse that is not even a proposition (ROM, PPT, NFS, SHA-in-Rocq). |
+| `Definition foo_open_named : Prop := <claim>.` **unused** | **Open target.** Unproved, on-goal. Not a ban. Proving or refuting it is success. |
+| `NamedRefuse` constructor | Out of *model* (ROM, PPT, NFS, SHA-in-Rocq) — not a Gallina claim, and not a ban on proving a nearby reduction. |
 | `Axiom` / `Admitted` | Load-bearing trust or an open proof. **Not** a refuse. |
 
-Name every skip `*_named` or `Refuse_*`.  A comment that says “stay named”
+Name every skip `*_named` or `Refuse_*`, and every live reduction
+`*_open_named`.  A comment that says “stay named”
 without one of those identifiers is an anti-pattern (M1).
+
+Do not treat `NamedRefuse` or an unused `*_named` as a reason not to
+prove the object-level statement.  Honest closure forbids *stamping a
+slogan* on a lemma that did not prove it.  It does not forbid proving
+the slogan’s precise form.
 
 Do **not** `Axiom` a refuse: that makes every `Closed under the global
 context` claim false.
