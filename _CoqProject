@@ -6,6 +6,7 @@ ModularArithmetic.v
 NumberDecomposition.v
 NumberTheory.v
 ZPoly.v
+ZCancel.v
 QuadRecip.v
 GroupTheory.v
 MatrixTheory.v
